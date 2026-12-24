@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apply to E-Cell incubation</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header><div><h1>Apply to E-Cell</h1><p>Tell us about your startup. An idea is enough to start.</p></div></header>
+  <p id="message" role="status" hidden></p>
+  <main>
+    <section>
+      <form class="grid" id="apply">
+        <label>First name<input name="first_name" required></label>
+        <label>Last name<input name="last_name" required></label>
+        <label>Email (college email if you have one)<input name="email" type="email" required></label>
+        <label>Startup name<input name="org_name" required></label>
+        <label>Your role<input name="title" placeholder="Founder"></label>
+        <label>Sector<input name="sector" placeholder="edtech, fintech, ..."></label>
+        <label>Stage<select name="stage"><option>idea</option><option>prototype</option><option>mvp</option><option>revenue</option></select></label>
+        <label>Team size<input name="team_size" type="number" min="1"></label>
+        <label class="wide">What are you building?<textarea name="pitch" rows="4"></textarea></label>
+        <button class="btn">Send application</button>
+      </form>
+    </section>
+  </main>
+  <script src="/apply.js" type="module"></script>
+</body>
+</html>

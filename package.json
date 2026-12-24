@@ -1,0 +1,27 @@
+{
+  "name": "ecell-crm",
+  "version": "0.2.0",
+  "private": true,
+  "description": "E-Cell CRM: startup onboarding, sponsor and mentor follow-ups, committee roles.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "seed": "tsx scripts/seed.ts",
+    "benchmark": "tsx scripts/benchmark.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "password": "tsx scripts/password.ts",
+    "backup": "tsx scripts/backup.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  },
+  "dependencies": {
+    "tsx": "^4.23.16"
+  }
+}

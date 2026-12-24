@@ -1,0 +1,45 @@
+# For your own server: the app, with Caddy in front providing HTTPS. See DEPLOY.md.
+services:
+  app:
+    build: .
+    image: ecell-crm
+    restart: unless-stopped
+    environment:
+      ECELL_TRUST_PROXY: "1"
+      ECELL_WEBHOOK_URL: ${ECELL_WEBHOOK_URL:-}
+    volumes:
+      - data:/data
+
+  backup:
+    image: ecell-crm
+    restart: unless-stopped
+    # Root only so it can write into the server's backups folder. It has no network and cannot change the data.
+    user: root
+    network_mode: none
+    command: ["node_modules/.bin/tsx", "scripts/backup.ts", "--watch"]
+    environment:
+      ECELL_BACKUP_DIR: /backups
+      ECELL_BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - data:/data:ro
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD", "node_modules/.bin/tsx", "scripts/backup.ts", "--check"]
+      interval: 1h
+      timeout: 30s
+      start_period: 2m
+      start_interval: 10s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${DOMAIN:?set DOMAIN to your site name} --to app:3000
+    volumes:
+      - caddy_data:/data
+
+volumes:
+  data:
+  caddy_data:

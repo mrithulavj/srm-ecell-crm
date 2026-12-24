@@ -1,0 +1,29 @@
+{
+  "name": "SRM E-Cell",
+  "college": "SRM",
+  "collegeEmailDomains": ["college.edu.in"],
+  "verticals": {
+    "startups": "Startup Relations & Incubation",
+    "sponsorship": "Sponsorship",
+    "mentorship": "Mentorship & Alumni",
+    "events": "Events",
+    "marketing": "Marketing",
+    "tech": "Tech"
+  },
+  "sla": { "hotScore": 70, "hotHours": 24, "normalHours": 72, "presidentEscalationHours": 48 },
+  "members": [
+    { "id": "president", "name": "Abhilash Patnaik", "role": "president" },
+    { "id": "vp", "name": "Mrithula Vijay", "role": "vice_president" },
+    { "id": "gensec", "name": "Prasanth Gopalakrishnan", "role": "general_secretary" },
+    { "id": "jointsec", "name": "Demo Joint Secretary", "role": "joint_secretary" },
+    { "id": "treasurer", "name": "Demo Treasurer", "role": "treasurer" },
+    { "id": "head-startups", "name": "Demo Startups Head", "role": "head", "vertical": "startups" },
+    { "id": "mem-startups", "name": "Demo Startups Member", "role": "member", "vertical": "startups" },
+    { "id": "head-sponsorship", "name": "Demo Sponsorship Head", "role": "head", "vertical": "sponsorship" },
+    { "id": "mem-sponsorship", "name": "Demo Sponsorship Member", "role": "member", "vertical": "sponsorship" },
+    { "id": "head-mentorship", "name": "Demo Mentorship Head", "role": "head", "vertical": "mentorship" },
+    { "id": "head-events", "name": "Demo Events Head", "role": "head", "vertical": "events" },
+    { "id": "head-marketing", "name": "Demo Marketing Head", "role": "head", "vertical": "marketing" },
+    { "id": "head-tech", "name": "Demo Tech Head", "role": "head", "vertical": "tech" }
+  ]
+}
