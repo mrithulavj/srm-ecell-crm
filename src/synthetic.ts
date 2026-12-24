@@ -61,7 +61,7 @@ export function generateLeads(count: number, seed = 42, options: SyntheticOption
         sector,
         stage: pick(["idea", "idea", "prototype", "prototype", "mvp", "revenue", ""]),
         team_size: pick(["1", "2", "3", "4", ""]),
-        pitch: rand() < 0.6 ? `${name}: a ${sector} product built for students.` : null,
+        pitch: rand() < 0.6 ? `${name}: ${sector} product built for students.` : null,
       });
     } else if (kindRoll < 0.85) {
       const [name, domain] = pick(SPONSORS);

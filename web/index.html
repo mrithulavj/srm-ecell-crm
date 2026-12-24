@@ -6,15 +6,26 @@
   <title>E-Cell CRM</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
-  <header>
-    <div><h1 id="title">E-Cell CRM</h1><p id="subtitle"></p></div>
-    <div class="who" id="who" hidden><span id="me"></span>
-      <button id="change">Change password</button> <button id="logout">Sign out</button></div>
-  </header>
-  <nav id="tabs"></nav>
-  <p id="message" role="status" hidden></p>
-  <main id="view"></main>
+<body class="signed-out">
+  <div class="shell">
+    <aside>
+      <div class="panel nav-panel">
+        <div class="brand"><span class="logo" aria-hidden="true">E</span><div><h1 id="title">E-Cell CRM</h1><p id="subtitle"></p></div></div>
+        <nav id="tabs" aria-label="Sections"></nav>
+        <div id="members"></div>
+      </div>
+      <div id="priority"></div>
+    </aside>
+    <div class="content">
+      <div class="topbar">
+        <div id="toolbar"></div>
+        <div id="who" hidden><span id="me"></span>
+          <button id="change" class="chip">Password</button> <button id="logout" class="chip">Sign out</button></div>
+      </div>
+      <p id="message" role="status" hidden></p>
+      <main id="view"></main>
+    </div>
+  </div>
   <dialog id="drawer"></dialog>
   <script src="/app.js" type="module"></script>
 </body>

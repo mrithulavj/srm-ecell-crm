@@ -103,7 +103,8 @@ TypeScript on Node's built-in HTTP server, with a plain HTML, CSS and JavaScript
 ├── web/
 │   ├── index.html, app.js  The signed-in app
 │   ├── apply.html, apply.js  Public startup application form
-│   └── styles.css
+│   ├── styles.css
+│   └── fonts/              Urbanist font (SIL Open Font License)
 ├── scripts/
 │   ├── seed.ts             Loads demo data
 │   ├── password.ts         Creates and resets sign-ins

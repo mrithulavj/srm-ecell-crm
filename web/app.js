@@ -8,7 +8,7 @@ function el(tag, props = {}, ...children) {
     else if (k in node) node[k] = v;
     else node.setAttribute(k, v);
   }
-  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
   return node;
 }
 
@@ -70,112 +70,269 @@ async function act(path, body, done) {
 }
 
 const badges = (l) => [
-  l.score >= config.sla.hotScore && el("span", { className: "badge hot" }, "Hot"),
-  isLate(l) && el("span", { className: "badge late" }, `Overdue · with ${ROLE[l.escalation]}`),
+  l.score >= config.sla.hotScore && el("span", { className: "tag hot" }, "Hot"),
+  isLate(l) && el("span", { className: "tag late" }, `Overdue · with ${ROLE[l.escalation]}`),
 ];
+
+const SVG = "http://www.w3.org/2000/svg";
+/** Like el(), for SVG. */
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...children.flat(Infinity).filter(Boolean));
+  return node;
+}
+
+const ICONS = {
+  Dashboard: "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z",
+  Pipeline: "M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z",
+  Onboarding: "M9 4h6v3H9zM7 5H5v15h14V5h-2M9 13l2 2 4-4",
+  Team: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 5",
+  "Add lead": "M12 5v14M5 12h14",
+  Quarantine: "M12 3l9 17H3zM12 10v4M12 17v.5",
+  search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5",
+  date: "M5 6h14v14H5zM5 10h14M9 3v5M15 3v5",
+  chat: "M5 5h14v11H10l-5 4z",
+};
+const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" }, svg("path", { d: ICONS[name] }));
+
+const fullName = (l) => [l.first_name, l.last_name].filter(Boolean).join(" ");
+function avatar(m) {
+  const colour = config.members.indexOf(m) % 6;
+  const initials = (m?.name ?? "?").split(/\s+/).filter((w) => w !== "Demo").map((w) => w[0]).slice(0, 2).join("");
+  return el("span", { className: `avatar av${colour}`, "aria-hidden": "true" }, initials);
+}
+const personRow = (m, text) => el("div", { className: "who-row" }, avatar(m), el("div", {}, m.name, el("div", { className: "muted" }, text)));
+
+const byDue = (a, b) => (a.due_at ?? "9").localeCompare(b.due_at ?? "9");
+const SORTS = {
+  score: ["Sort: top score", (a, b) => (b.score ?? 0) - (a.score ?? 0)],
+  due: ["Sort: due first", byDue],
+  newest: ["Sort: newest", (a, b) => b.created_at.localeCompare(a.created_at)],
+  name: ["Sort: name", (a, b) => leadName(a).localeCompare(leadName(b))],
+};
+const FILTERS = {
+  all: ["All leads", () => true],
+  mine: ["My leads", (l) => l.owner_id === state.me.id],
+  hot: ["Hot", (l) => l.score >= config.sla.hotScore],
+  late: ["Overdue", isLate],
+};
+let query = "";
+let sortBy = "score";
+let filterBy = "all";
+let picked;
+
+/** Leads of one kind after search, filter, and sort. */
+function shown(forKind) {
+  const q = query.trim().toLowerCase();
+  return state.leads
+    .filter((l) => l.kind === forKind && FILTERS[filterBy][1](l))
+    .filter((l) => !q || [l.org_name, fullName(l), l.email, l.sector, l.city].some((v) => v?.toLowerCase().includes(q)))
+    .sort(SORTS[sortBy][1]);
+}
+
+/** The most urgent hot, overdue lead: highlighted in the sidebar and on the board. */
+const topPriority = () =>
+  state.leads.filter((l) => isLate(l) && l.score >= config.sla.hotScore).sort((a, b) => b.score - a.score || byDue(a, b))[0];
+
+function leadCard(l, focusId) {
+  const owner = member(l.owner_id);
+  const contacts = state.activities.filter((a) => a.lead_id === l.id).length;
+  const description = l.pitch || [l.sector, l.kind, l.stage && `at ${l.stage} stage`].filter(Boolean).join(" ") + ".";
+  const due = l.due_at;
+  return el("article", { className: l.id === focusId ? "lead focus" : "lead" },
+    el("div", { className: "tags" },
+      l.status === "new" && el("span", { className: "tag new" }, "New lead"),
+      badges(l)),
+    el("button", { className: "link", onclick: () => openLead(l.id) }, leadName(l)),
+    el("p", { className: "desc" }, description),
+    owner ? personRow(owner, roleText(owner)) : null,
+    el("div", { className: "foot" },
+      el("span", { title: due ? "Next due" : "Added" }, icon("date"), new Date(due ?? l.created_at).toLocaleDateString([], { day: "numeric", month: "short" })),
+      el("span", { title: "Contacts logged" }, icon("chat"), String(contacts)),
+      el("span", { title: "Score" }, `Score ${l.score ?? "—"}`)));
+}
+
+function board(forKind, stages, limit) {
+  const leads = shown(forKind);
+  const focusId = topPriority()?.id;
+  return el("div", { className: "board" }, stages.map((status) => {
+    const inStage = leads.filter((l) => l.status === status);
+    return el("div", { className: "column" },
+      el("div", { className: "column-head" }, el("h2", {}, label(status)), el("span", { className: "bubble" }, String(inStage.length))),
+      inStage.slice(0, limit).map((l) => leadCard(l, focusId)),
+      inStage.length > limit ? el("button", { className: "chip", onclick: () => go("Pipeline") }, `${inStage.length - limit} more`) : null);
+  }));
+}
+
+const kindPills = () => el("div", { className: "tags" }, Object.keys(config.pipelines).map((k) =>
+  el("button", { className: "chip", "aria-pressed": String(k === kind), onclick: () => { kind = k; renderView(); } }, `${k[0].toUpperCase()}${k.slice(1)}s`)));
+
+const DAYS = 14;
+/** Local calendar days, oldest first, ending today. */
+const lastDays = () => Array.from({ length: DAYS }, (_, i) => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (DAYS - 1 - i));
+  return d;
+});
+const sameDay = (iso, day) => new Date(iso).toDateString() === day.toDateString();
+const shortDay = (d) => d.toLocaleDateString([], { day: "numeric", month: "short" });
+
+/** Stacked area of new leads per day, one band per kind, with a hover crosshair and a table view. */
+function newLeadsCard() {
+  const days = lastDays();
+  const kinds = Object.keys(config.pipelines);
+  const names = kinds.map((k) => `${k[0].toUpperCase()}${k.slice(1)}s`);
+  const counts = days.map((d) => kinds.map((k) => state.leads.filter((l) => l.kind === k && sameDay(l.created_at, d)).length));
+  const max = Math.max(4, Math.ceil(Math.max(...counts.map((c) => c.reduce((a, b) => a + b, 0))) / 4) * 4);
+  const [W, H, left, bottom] = [420, 190, 26, 20];
+  const x = (i) => left + (i * (W - left - 8)) / (DAYS - 1);
+  const y = (v) => 8 + (H - bottom - 8) * (1 - v / max);
+  const stack = (i, upTo) => counts[i].slice(0, upTo).reduce((a, b) => a + b, 0);
+  const areas = kinds.map((_, k) => {
+    const top = days.map((__, i) => `${x(i)},${y(stack(i, k + 1))}`);
+    const base = days.map((__, i) => `${x(i)},${y(stack(i, k))}`).reverse();
+    return svg("polygon", { points: [...top, ...base].join(" "), class: `area s${k}` });
+  });
+  const cross = svg("line", { y1: 8, y2: H - bottom, class: "cross", visibility: "hidden" });
+  const tip = el("div", { className: "tooltip", hidden: true });
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `New leads per day over the last ${DAYS} days` },
+    [0, max / 2, max].map((v) => [svg("line", { x1: left, x2: W - 8, y1: y(v), y2: y(v), class: "grid-line" }), svg("text", { x: 0, y: y(v) + 4 }, String(v))]),
+    areas, cross,
+    [0, 4, 9, 13].map((i) => svg("text", { x: x(i), y: H - 5, "text-anchor": i === 0 ? "start" : i === 13 ? "end" : "middle" }, shortDay(days[i]))));
+  const chart = el("div", { className: "chart" }, root, tip);
+  root.addEventListener("pointermove", (e) => {
+    const box = root.getBoundingClientRect();
+    const at = ((e.clientX - box.left) / box.width) * W;
+    const i = Math.max(0, Math.min(DAYS - 1, Math.round(((at - left) / (W - left - 8)) * (DAYS - 1))));
+    cross.setAttribute("x1", x(i));
+    cross.setAttribute("x2", x(i));
+    cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", {}, shortDay(days[i])),
+      ...names.map((n, k) => el("div", {}, el("span", { className: `key k${k}` }), `${n}: ${counts[i][k]}`)));
+    tip.style.left = `${Math.max(15, Math.min(85, (x(i) / W) * 100))}%`;
+    tip.hidden = false;
+  });
+  root.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+  return el("section", { className: "card" }, el("h2", {}, "New leads"),
+    el("div", { className: "legend" }, names.map((n, k) => el("span", {}, el("span", { className: `key k${k}` }), n))),
+    chart,
+    el("details", {}, el("summary", {}, "Table"), el("table", {},
+      el("tr", {}, ["Day", ...names].map((h) => el("th", {}, h))),
+      days.map((d, i) => el("tr", {}, el("td", {}, shortDay(d)), counts[i].map((c) => el("td", {}, String(c))))))));
+}
+
+/** Contacts logged, by day and four-hour slot. */
+function activityCard() {
+  const days = lastDays();
+  const slots = ["12 am", "4 am", "8 am", "12 pm", "4 pm", "8 pm"];
+  const grid = slots.map((_, s) => days.map((d) => state.activities.filter((a) => sameDay(a.at, d) && Math.floor(new Date(a.at).getHours() / 4) === s).length));
+  const max = Math.max(1, ...grid.flat());
+  const level = (n) => (n === 0 ? 0 : Math.ceil((n / max) * 4));
+  const [cell, left] = [24, 40];
+  return el("section", { className: "card heat" }, el("h2", {}, "Activity"), el("p", { className: "muted" }, "Contacts logged, last 14 days"),
+    svg("svg", { viewBox: `0 0 ${left + DAYS * cell} ${slots.length * cell + 20}`, role: "img", "aria-label": "Contacts logged by day and time" },
+      slots.map((name, s) => svg("text", { x: 0, y: s * cell + 15 }, name)),
+      grid.map((row, s) => row.map((n, i) => svg("rect", { x: left + i * cell, y: s * cell, width: cell - 3, height: cell - 3, rx: 5, class: `q${level(n)}` },
+        svg("title", {}, `${shortDay(days[i])}, from ${slots[s]}: ${n}`)))),
+      days.map((d, i) => svg("text", { x: left + i * cell + (cell - 3) / 2, y: slots.length * cell + 14, "text-anchor": "middle" }, String(d.getDate())))),
+    el("div", { className: "legend" }, "Fewer", [0, 1, 2, 3, 4].map((q) => el("i", { className: `sq q${q}` })), el("span", {}, `More (up to ${max})`)));
+}
 
 function leadTable(leads, empty) {
   if (!leads.length) return el("p", { className: "muted" }, empty);
-  return el("table", {},
+  return el("div", { className: "scroll" }, el("table", {},
     el("tr", {}, ...["Lead", "Type", "Stage", "Owner", "Due", "Score"].map((h) => el("th", {}, h))),
     leads.map((l) => el("tr", {},
       el("td", {}, el("button", { className: "link", onclick: () => openLead(l.id) }, leadName(l)), " ", badges(l),
-        l.org_name ? el("div", { className: "muted" }, [l.first_name, l.last_name].filter(Boolean).join(" ")) : null),
+        l.org_name ? el("div", { className: "muted" }, fullName(l)) : null),
       el("td", {}, l.kind),
       el("td", {}, label(l.status)),
       el("td", {}, member(l.owner_id)?.name ?? "—"),
       el("td", {}, when(l.due_at)),
       el("td", {}, String(l.score ?? "—")),
-    )));
+    ))));
 }
 
-const card = (value, text) => el("div", { className: "card" }, el("b", {}, String(value)), el("span", {}, text));
-const byDue = (a, b) => (a.due_at ?? "9").localeCompare(b.due_at ?? "9");
+const tile = (title, value, note, warn) => el("div", { className: "card tile" }, el("h2", {}, title),
+  el("div", { className: "value" }, el("b", {}, String(value)), note ? el("span", { className: warn ? "pill warn" : "pill" }, note) : null));
 
 const views = {
   Dashboard() {
-    const leads = state.leads;
-    const mine = leads.filter((l) => l.owner_id === state.me.id && l.due_at).sort(byDue);
-    const late = leads.filter(isLate).sort(byDue);
-    const tasks = state.tasks.filter((t) => !t.done && t.owner_id === state.me.id);
+    const weekAgo = Date.now() - 7 * 86400_000;
+    const startups = state.leads.filter((l) => l.kind === "startup");
+    const onboarded = startups.filter((l) => l.status === "onboarded").length;
+    const late = state.leads.filter(isLate).sort(byDue);
+    const tasks = state.tasks.filter((t) => !t.done);
+    const mine = tasks.filter((t) => t.owner_id === state.me.id);
     return [
-      el("div", { className: "cards" },
-        card(leads.filter((l) => l.kind === "startup").length, "startup applications"),
-        card(leads.filter((l) => l.status === "onboarded").length, "startups onboarded"),
-        card(leads.filter((l) => l.kind === "sponsor" && l.status === "confirmed").length, "sponsors confirmed"),
-        card(leads.filter((l) => l.kind === "mentor" && l.status === "confirmed").length, "mentors confirmed"),
-        card(late.length, "overdue follow-ups")),
-      isLeader() || state.me.role === "head"
-        ? el("section", {}, el("h2", {}, "Needs attention: overdue"), leadTable(late.slice(0, 15), "Nothing is overdue."))
-        : null,
-      el("section", {}, el("h2", {}, "My follow-ups"), leadTable(mine.slice(0, 15), "Nothing is assigned to you right now.")),
-      el("section", {}, el("h2", {}, "My tasks"),
-        tasks.length
-          ? tasks.slice(0, 15).map((t) => {
-              const lead = leads.find((l) => l.id === t.lead_id);
-              return el("div", { className: "check" },
-                el("input", { type: "checkbox", "aria-label": `Done: ${t.title}`, onchange: () => act(`/api/tasks/${t.id}/done`, {}) }),
-                el("button", { className: "link", onclick: () => openLead(t.lead_id) }, lead ? leadName(lead) : "Lead"),
-                el("span", {}, `${t.title} · due ${when(t.due_at)}`));
-            })
-          : el("p", { className: "muted" }, "No open tasks.")),
+      el("div", { className: "top-grid" }, newLeadsCard(), activityCard(),
+        el("div", { className: "tiles" },
+          tile("New this week", state.leads.filter((l) => Date.parse(l.created_at) > weekAgo).length, `${tasks.length} open tasks`),
+          tile("Startups onboarded", onboarded, `of ${startups.length}`),
+          tile("Overdue", late.length, `${late.filter((l) => l.score >= config.sla.hotScore).length} hot`, true))),
+      kindPills(),
+      board(kind, config.pipelines[kind].filter((s) => !["rejected", "declined"].includes(s)).slice(0, 4), 2),
+      mine.length ? el("section", { className: "card" }, el("h2", {}, "My tasks"), mine.slice(0, 10).map((t) => {
+        const lead = state.leads.find((l) => l.id === t.lead_id);
+        return el("div", { className: "check" },
+          el("input", { type: "checkbox", "aria-label": `Done: ${t.title}`, onchange: () => act(`/api/tasks/${t.id}/done`, {}) }),
+          el("button", { className: "link", onclick: () => openLead(t.lead_id) }, lead ? leadName(lead) : "Lead"),
+          el("span", {}, `${t.title} · due ${when(t.due_at)}`));
+      })) : null,
+      el("section", { className: "card" }, el("h2", {}, "Needs attention"), leadTable(late.slice(0, 10), "Nothing is overdue.")),
     ];
   },
 
   Pipeline() {
-    const leads = state.leads.filter((l) => l.kind === kind).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
-    return [
-      el("label", {}, "Pipeline ",
-        el("select", { onchange: (e) => { kind = e.target.value; render(); } },
-          Object.keys(config.pipelines).map((k) => el("option", { value: k, selected: k === kind }, `${k}s`)))),
-      el("div", { className: "board" },
-        config.pipelines[kind].map((status) => {
-          const inStage = leads.filter((l) => l.status === status);
-          return el("div", { className: "column" },
-            el("h2", {}, `${label(status)} (${inStage.length})`),
-            inStage.map((l) => el("div", { className: "lead" },
-              el("button", { className: "link", onclick: () => openLead(l.id) }, leadName(l)),
-              el("span", { className: "muted" }, [l.first_name, l.last_name].filter(Boolean).join(" ")),
-              el("span", { className: "muted" }, `Score ${l.score} · ${member(l.owner_id)?.name ?? "—"}`),
-              badges(l))));
-        })),
-    ];
+    return [kindPills(), board(kind, config.pipelines[kind], Infinity)];
   },
 
   Onboarding() {
-    const startups = state.leads.filter((l) => l.kind === "startup" && l.status === "onboarded" && l.checklist);
+    const startups = shown("startup").filter((l) => l.status === "onboarded" && l.checklist);
+    if (!startups.length) return [el("section", { className: "card" }, el("h2", {}, "Onboarding"), el("p", { className: "muted" }, "Move a startup to “onboarded” to start its checklist."))];
+    const current = startups.find((l) => l.id === picked) ?? startups[0];
     const total = Object.keys(config.onboardingItems).length;
-    return [el("section", {}, el("h2", {}, "Onboarded startups"),
-      startups.length
-        ? el("table", {},
-            el("tr", {}, ...["Startup", "Founder", "Checklist", "Still missing"].map((h) => el("th", {}, h))),
-            startups.map((l) => {
-              const missing = Object.entries(l.checklist).filter(([, done]) => !done).map(([k]) => config.onboardingItems[k]);
-              return el("tr", {},
-                el("td", {}, el("button", { className: "link", onclick: () => openLead(l.id) }, leadName(l))),
-                el("td", {}, [l.first_name, l.last_name].filter(Boolean).join(" ")),
-                el("td", {}, `${total - missing.length}/${total}`),
-                el("td", { className: "muted" }, missing.join(", ") || "Complete"));
-            }))
-        : el("p", { className: "muted" }, "Move a startup to “onboarded” to start its checklist."))];
+    const done = (l) => Object.values(l.checklist).filter(Boolean).length;
+    return [
+      el("div", { className: "top-grid" },
+        tile("Onboarded", startups.length, null),
+        tile("Checklists complete", startups.filter((l) => done(l) === total).length, `of ${startups.length}`),
+        tile("Items pending", startups.reduce((n, l) => n + total - done(l), 0), null)),
+      el("div", { className: "ink-panel" },
+        el("div", { className: "rows" }, el("h2", {}, "Startups"), startups.map((l) =>
+          el("button", { className: "row-item", "aria-pressed": String(l.id === current.id), onclick: () => { picked = l.id; renderView(); } },
+            el("span", { className: "avatar av1", "aria-hidden": "true" }, leadName(l).slice(0, 2)),
+            el("span", {}, leadName(l), el("br"), el("small", {}, fullName(l))), el("b", {}, `${done(l)}/${total}`)))),
+        el("div", { className: "detail" },
+          el("div", { className: "head" }, el("div", {}, el("p", { className: "muted" }, "Onboarding checklist"), el("h2", {}, leadName(current))),
+            el("button", { className: "btn lime", onclick: () => openLead(current.id) }, "Open lead")),
+          el("progress", { max: total, value: done(current), "aria-label": `${done(current)} of ${total} done` }),
+          el("div", { className: "steps" }, Object.entries(current.checklist).map(([item, ok]) =>
+            el("label", { className: ok ? "step done" : "step" },
+              el("input", { type: "checkbox", checked: ok, onchange: (e) => act(`/api/leads/${current.id}/checklist`, { item, done: e.target.checked }) }),
+              config.onboardingItems[item]))),
+          el("p", { className: "muted" }, `${fullName(current)} · ${current.email} · owner: ${member(current.owner_id)?.name ?? "—"}`))),
+    ];
   },
 
   Team() {
     const open = (id) => state.leads.filter((l) => l.owner_id === id && l.due_at).length;
-    const person = (m, top) => el("div", { className: top ? "person top" : "person" },
+    const person = (m, top) => el("div", { className: top ? "person top" : "person" }, avatar(m),
       el("strong", {}, m.name), el("div", { className: "muted" }, ROLE[m.role]),
       isLeader() ? el("div", { className: "muted" }, `${open(m.id)} with a due date`) : null);
     const by = (...roles) => config.members.filter((m) => roles.includes(m.role));
     return [
-      el("section", { className: "tree" },
+      el("section", { className: "card tree" },
         el("h2", {}, `${config.name} core committee`),
-        el("div", { className: "row" }, by("president").map((m) => person(m, true))),
-        el("div", { className: "row" }, by("vice_president").map((m) => person(m, true))),
+        el("div", { className: "people" }, by("president").map((m) => person(m, true))),
+        el("div", { className: "people" }, by("vice_president").map((m) => person(m, true))),
         el("h3", {}, "Secretariat"),
-        el("div", { className: "row" }, by("general_secretary", "joint_secretary", "treasurer").map((m) => person(m)))),
-      el("div", { className: "cards" },
-        Object.entries(config.verticals).map(([key, name]) => el("section", {},
-          el("h2", {}, name),
+        el("div", { className: "people" }, by("general_secretary", "joint_secretary", "treasurer").map((m) => person(m)))),
+      el("div", { className: "teams" },
+        Object.entries(config.verticals).map(([key, name]) => el("section", { className: "card tree" },
+          el("h3", {}, name),
           config.members.filter((m) => m.vertical === key).map((m) => person(m))))),
     ];
   },
@@ -209,17 +366,17 @@ const views = {
         (s) => `Imported ${s.inserted}, merged ${s.duplicates} duplicates, quarantined ${s.quarantined}.`);
     } });
     return [
-      el("section", {}, el("h2", {}, "New lead"), form,
+      el("section", { className: "card" }, el("h2", {}, "New lead"), form,
         el("p", { className: "muted" }, "Startups can also apply themselves at ", el("a", { href: "/apply", target: "_blank" }, "/apply"), ".")),
       isLeader() || state.me.role === "head"
-        ? el("section", {}, el("h2", {}, "Import a CSV (e.g. a Google Form export)"), file,
+        ? el("section", { className: "card" }, el("h2", {}, "Import a CSV (e.g. a Google Form export)"), file,
             el("p", { className: "muted" }, "Header row: kind, email, first_name, last_name, title, org_name, website, sector, city, stage, team_size, pitch, source"))
         : null,
     ];
   },
 
   Quarantine() {
-    return [el("section", {}, el("h2", {}, "Held records: fix and replay"),
+    return [el("section", { className: "card" }, el("h2", {}, "Held records: fix and replay"),
       state.quarantine.length
         ? el("table", {},
             el("tr", {}, ...["Problem", "Record", "Email", "Startup / organisation", ""].map((h) => el("th", {}, h))),
@@ -268,8 +425,8 @@ function drawLead() {
 
   const parts = [
     el("div", { className: "head" },
-      el("div", {}, el("h2", {}, leadName(lead)), badges(lead)),
-      el("button", { onclick: () => drawer.close() }, "Close")),
+      el("div", {}, el("h2", {}, leadName(lead)), el("div", { className: "tags" }, badges(lead))),
+      el("button", { className: "chip", onclick: () => drawer.close() }, "Close")),
     el("table", {}, facts.map(([k, v]) => el("tr", {}, el("th", {}, k), el("td", {}, String(v))))),
     el("p", {}, `Score ${lead.score}: `, el("span", { className: "muted" },
       Object.entries(lead.score_reasons ?? {}).map(([k, v]) => `${label(k)} +${v}`).join(", "))),
@@ -302,14 +459,54 @@ function drawLead() {
   drawer.replaceChildren(...parts.flat().filter(Boolean));
 }
 
-function render() {
-  const names = Object.keys(views).filter((n) => n !== "Quarantine" || isLeader());
-  if (!names.includes(tab)) tab = "Dashboard";
-  $("#tabs").replaceChildren(...names.map((n) => el("button", {
-    "aria-current": n === tab ? "page" : "false",
-    onclick: () => { tab = n; say(""); render(); },
-  }, n === "Quarantine" && state.quarantine.length ? `${n} (${state.quarantine.length})` : n)));
+const pages = () => Object.keys(views).filter((n) => n !== "Quarantine" || isLeader());
+
+function go(name) {
+  tab = name;
+  say("");
+  render();
+}
+
+function renderView() {
   $("#view").replaceChildren(...views[tab]().filter(Boolean));
+}
+
+function renderToolbar() {
+  const select = (value, options, set, name) => el("select", { "aria-label": name, onchange: (e) => { set(e.target.value); renderView(); } },
+    Object.entries(options).map(([k, [text]]) => el("option", { value: k, selected: k === value }, text)));
+  $("#toolbar").replaceChildren(
+    el("div", { className: "search" }, icon("search"), el("input", {
+      type: "search", placeholder: "Search startups, people, sectors", "aria-label": "Search leads", value: query,
+      oninput: (e) => {
+        query = e.target.value;
+        // Search results live on the board, so typing anywhere else goes there.
+        if (tab !== "Pipeline" && tab !== "Onboarding") go("Pipeline"), $(".search input").focus();
+        else renderView();
+      },
+    })),
+    select(sortBy, SORTS, (v) => (sortBy = v), "Sort by"),
+    select(filterBy, FILTERS, (v) => (filterBy = v), "Filter"),
+    el("button", { className: "btn", onclick: () => go("Add lead") }, "+ Add lead"));
+}
+
+function renderSide() {
+  $("#tabs").replaceChildren(...pages().map((n) => el("button", { "aria-current": n === tab ? "page" : "false", onclick: () => go(n) },
+    icon(n), n, n === "Quarantine" && state.quarantine.length ? el("span", { className: "count" }, String(state.quarantine.length)) : null)));
+  const core = config.members.filter((m) => ["president", "vice_president", "general_secretary"].includes(m.role));
+  $("#members").replaceChildren(el("h2", {}, "Members"), ...core.map((m) => personRow(m, ROLE[m.role])),
+    el("button", { className: "chip", onclick: () => go("Team") }, `All ${config.members.length} members`));
+  const top = topPriority();
+  $("#priority").replaceChildren(...(top ? [el("div", { className: "priority" }, el("h2", {}, "Priority lead"),
+    el("p", {}, `${leadName(top)} is hot (score ${top.score}) and overdue since ${when(top.due_at)}.`),
+    el("button", { onclick: () => openLead(top.id) }, "Follow up"))] : []));
+}
+
+function render() {
+  if (!pages().includes(tab)) tab = "Dashboard";
+  renderSide();
+  // Rebuilding the toolbar while someone types would lose their cursor.
+  if (!$("#toolbar .search")) renderToolbar();
+  renderView();
   if ($("#drawer").open) drawLead();
 }
 
@@ -317,12 +514,13 @@ function render() {
 function showAuth(title, fields, button, submit, extra) {
   $("#drawer").close();
   $("#drawer").replaceChildren();
-  $("#tabs").replaceChildren();
+  for (const id of ["#tabs", "#members", "#priority", "#toolbar"]) $(id).replaceChildren();
+  document.body.classList.add("signed-out");
   $("#who").hidden = true;
   say("");
   const inputs = fields.map(([name, text, type, autocomplete]) =>
     [name, text, el("input", { name, type, autocomplete, required: true })]);
-  $("#view").replaceChildren(el("section", { className: "auth" }, el("h2", {}, title),
+  $("#view").replaceChildren(el("section", { className: "card auth" }, el("h2", {}, title),
     el("form", { onsubmit: async (e) => {
       e.preventDefault();
       try {
@@ -355,7 +553,7 @@ function showPasswordChange(forced) {
       await start();
       say("Password changed.");
     },
-    forced ? null : el("button", { className: "link", onclick: () => { say(""); $("#who").hidden = false; render(); } }, "Cancel"));
+    forced ? null : el("button", { className: "link", onclick: () => { say(""); document.body.classList.remove("signed-out"); $("#who").hidden = false; render(); } }, "Cancel"));
 }
 
 async function start() {
@@ -368,7 +566,10 @@ async function start() {
   const mine = member(me.id);
   $("#me").textContent = `${mine.name} (${roleText(mine)})`;
   $("#who").hidden = false;
+  document.body.classList.remove("signed-out");
   tab = "Dashboard";
+  query = "";
+  filterBy = "all";
   say("");
   await load();
 }

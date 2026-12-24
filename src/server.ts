@@ -26,6 +26,9 @@ const STATIC: Record<string, [file: string, type: string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/styles.css": ["styles.css", "text/css; charset=utf-8"],
+  "/fonts/urbanist-400.woff2": ["fonts/urbanist-400.woff2", "font/woff2"],
+  "/fonts/urbanist-500.woff2": ["fonts/urbanist-500.woff2", "font/woff2"],
+  "/fonts/urbanist-600.woff2": ["fonts/urbanist-600.woff2", "font/woff2"],
   "/apply": ["apply.html", "text/html; charset=utf-8"],
   "/apply.js": ["apply.js", "text/javascript; charset=utf-8"],
 };

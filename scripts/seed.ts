@@ -25,10 +25,10 @@ const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOStri
 
 let n = 0;
 const rows = generateLeads(120, 42, { collegeDomain: config.collegeEmailDomains[0] });
-// Spread arrival over the last four days so some leads are overdue and some are not.
+// Spread arrival over the last two weeks so some leads are overdue and some are not.
 const summary = ingestBatch(store, rows, {
   collegeDomains: config.collegeEmailDomains,
-  now: () => ago((n++ * 37) % 96),
+  now: () => ago((n++ * 37) % 336),
 });
 await runPipeline({ store, config, rules, enrichment: csvLookupProvider("org_lookup_csv", ORG_LOOKUP_CSV) });
 
@@ -37,7 +37,7 @@ for (const [i, lead] of store.listLeads().entries()) {
   if (i % 3 === 0) continue;
   const owner = config.members.find((m) => m.id === lead.owner_id)!;
   const next = new Date(Date.now() + ((i % 7) - 2) * 24 * 3600_000).toISOString();
-  logFollowUp(store, lead.id, owner, { type: i % 2 ? "email" : "call", note: "Intro done (demo)", next_follow_up_at: next }, ago(i % 48));
+  logFollowUp(store, lead.id, owner, { type: i % 2 ? "email" : "call", note: "Intro done (demo)", next_follow_up_at: next }, new Date(Math.min(Date.now(), Date.parse(lead.created_at) + ((i * 13) % 90) * 3600_000)).toISOString());
   const stages = PIPELINES[lead.kind];
   await changeStatus(store, lead.id, stages[1 + (i % (stages.length - 1))]!, rules, {});
 }
